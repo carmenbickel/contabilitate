@@ -98,12 +98,14 @@ function fileRow(f) {
       onclick: () => run('Se descarcă ' + f.name + '…', async () => save(await call('getFile', f.id))) }));
 }
 function monthCard(m) {
-  const total = m.invoices.length + m.statements.length;
+  const total = m.invoices.length + m.statements.length + m.contracts.length;
   const past = state.year < state.thisYear || m.month < state.thisMonth;
   const zip = el('button', { textContent: 'Descarcă toată luna (ZIP)', disabled: !total,
     onclick: () => run('Se pregătește arhiva…', async () => save(await call('getMonthZip', state.year, m.month))) });
   const inv = el('div', null, el('h3', { textContent: 'Facturi (' + m.invoices.length + ')' }),
-    m.invoices.length ? el('ul', null, ...m.invoices.map(fileRow)) : el('p', { className: 'empty', textContent: 'Nicio factură.' }));
+    m.invoices.length ? el('ul', null, ...m.invoices.map(fileRow)) : el('p', { className: 'empty', textContent: 'Nicio factură.' }),
+    m.contracts.length ? el('h3', { textContent: 'Contracte (' + m.contracts.length + ')' }) : null,
+    m.contracts.length ? el('ul', null, ...m.contracts.map(fileRow)) : null);
   const groups = CFG.currencies.concat(m.statements.some(s => !s.currency) ? [''] : []);
   const st = el('div', null, ...groups.map(c => {
     const list = m.statements.filter(s => s.currency === c);
@@ -128,7 +130,7 @@ function render(data) {
   $('year').replaceChildren(...data.years.map(y => el('option', { value: y, textContent: y, selected: y === data.year })));
   renderLink();
   $('months').replaceChildren(...data.months
-    .filter(m => data.year < data.thisYear || m.month <= data.thisMonth || m.invoices.length || m.statements.length)
+    .filter(m => data.year < data.thisYear || m.month <= data.thisMonth || m.invoices.length || m.statements.length || m.contracts.length)
     .reverse().map(monthCard));
 }
 $('year').onchange = e => run('Se încarcă…', async () => { render(await call('getYear', Number(e.target.value))); });
