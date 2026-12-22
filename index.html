@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>Contabilitate</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink:#1c2733; --muted:#5d6b79; --line:#d9e0e6; --bg:#f4f6f8; --card:#fff; --accent:#0b5c8a; --ok:#1b7044; --warn:#94520a; --warnbg:#fdf3e4; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 Arial,sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:980px; margin:0 auto; padding:24px 16px 60px; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-bottom:18px; }
+  h1 { font-size:22px; margin:0; } h2 { font-size:18px; margin:0; } h3 { font-size:13px; margin:0 0 6px; color:var(--muted); }
+  button, select { font:inherit; border:1px solid var(--line); background:#fff; color:var(--accent); border-radius:6px; padding:7px 12px; cursor:pointer; min-height:36px; }
+  button:hover { border-color:var(--accent); } button:disabled { opacity:.5; cursor:default; }
+  button:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:14px; }
+  .head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:24px; } @media(max-width:700px){ .cols{grid-template-columns:1fr;} }
+  ul { list-style:none; margin:0 0 8px; padding:0; }
+  li { display:flex; gap:8px; align-items:center; border-bottom:1px solid var(--line); padding:4px 0; }
+  li .name { flex:1; min-width:0; overflow-wrap:anywhere; }
+  li button { border:0; background:none; padding:4px 6px; text-decoration:underline; }
+  .tag { font-size:12px; color:var(--warn); background:var(--warnbg); border-radius:4px; padding:2px 6px; white-space:nowrap; }
+  .empty { color:var(--muted); margin:0 0 8px; } .missing { color:var(--warn); margin:0 0 8px; }
+  .cur { margin-bottom:14px; }
+  #msg { position:sticky; top:0; padding:10px 14px; border-radius:6px; background:#e5f0f7; margin-bottom:12px; z-index:1; } #msg.err { background:#fbe6e4; color:#8c1d13; } #msg[hidden] { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Contabilitate</h1>
+    <div class="tools">
+      <button id="copy" hidden>Copiază linkul pentru contabilă</button>
+      <button id="newlink" hidden></button>
+      <button id="cancel" hidden>Anulează linkul contabilei</button>
+      <select id="year" aria-label="Anul" hidden></select>
+    </div>
+  </header>
+  <p id="link" class="empty" hidden></p>
+  <div id="msg" role="status" hidden></div>
+  <div id="months"></div>
+</main>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbx_FpfJO4-BSfLP7KGDFBaJsJNORR_XCBskpDcRIM5MX8ilQfenkt7vOfnnGudxPBiy/exec';
+// Cheia sta dupa # in link: browserul nu o trimite serverului care gazduieste pagina.
+const CFG = { key: location.hash.slice(1), currencies: ['RON', 'EUR'] };
+window.addEventListener('hashchange', () => location.reload());
+const LUNI = ['Ianuarie','Februarie','Martie','Aprilie','Mai','Iunie','Iulie','August','Septembrie','Octombrie','Noiembrie','Decembrie'];
+const $ = id => document.getElementById(id);
+let state = null, busy = false;
+
+async function call(fn, ...args) {
+  let res;
+  try {
+    // credentials 'omit': fara conturile Google din browser, altfel Google da eroare cand sunt mai multe.
+    res = await fetch(API, { method: 'POST', credentials: 'omit', body: JSON.stringify({ fn, key: CFG.key, args }) });
+    res = await res.json();
+  } catch (e) { throw new Error('Nu am putut lua datele de la Google. Reîncarcă pagina.'); }
+  if (res.error) throw new Error(res.error);
+  return res.ok;
+}
+function el(tag, props, ...kids) {
+  const n = Object.assign(document.createElement(tag), props || {});
+  n.append(...kids.filter(k => k != null));
+  return n;
+}
+function msg(text, err) { $('msg').textContent = text || ''; $('msg').className = err ? 'err' : ''; $('msg').hidden = !text; }
+async function run(text, fn) {
+  if (busy) return;
+  busy = true; msg(text);
+  try { const done = await fn(); msg(done || ''); }
+  catch (e) { msg((e && e.message) || 'A apărut o eroare. Încearcă din nou.', true); }
+  finally { busy = false; }
+}
+function toBlob(f) {
+  const bin = atob(f.data), a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: f.mime });
+}
+function save(f) {
+  const url = URL.createObjectURL(toBlob(f));
+  const a = el('a', { href: url, download: f.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function fileRow(f) {
+  return el('li', null,
+    el('span', { className: 'name', textContent: f.name }),
+    /credit-?note|storno/i.test(f.name) ? el('span', { className: 'tag', textContent: 'notă de credit' }) : null,
+    el('button', { textContent: 'Descarcă', ariaLabel: 'Descarcă ' + f.name,
+      onclick: () => run('Se descarcă ' + f.name + '…', async () => save(await call('getFile', f.id))) }));
+}
+function monthCard(m) {
+  const total = m.invoices.length + m.statements.length;
+  const past = state.year < state.thisYear || m.month < state.thisMonth;
+  const zip = el('button', { textContent: 'Descarcă toată luna (ZIP)', disabled: !total,
+    onclick: () => run('Se pregătește arhiva…', async () => save(await call('getMonthZip', state.year, m.month))) });
+  const inv = el('div', null, el('h3', { textContent: 'Facturi (' + m.invoices.length + ')' }),
+    m.invoices.length ? el('ul', null, ...m.invoices.map(fileRow)) : el('p', { className: 'empty', textContent: 'Nicio factură.' }));
+  const groups = CFG.currencies.concat(m.statements.some(s => !s.currency) ? [''] : []);
+  const st = el('div', null, ...groups.map(c => {
+    const list = m.statements.filter(s => s.currency === c);
+    return el('div', { className: 'cur' }, el('h3', { textContent: 'Extras de cont ' + (c || '(fără RON / EUR în nume)') }),
+      list.length ? el('ul', null, ...list.map(fileRow))
+        : el('p', { className: past ? 'missing' : 'empty', textContent: past ? 'Lipsește.' : 'Încă nu e în Drive.' }));
+  }));
+  return el('section', null, el('div', { className: 'head' }, el('h2', { textContent: LUNI[m.month - 1] + ' ' + state.year }), zip),
+    el('div', { className: 'cols' }, inv, st));
+}
+function renderLink() {
+  const owner = CFG.role === 'owner', link = state.accountantLink;
+  $('copy').hidden = $('cancel').hidden = !owner || !link;
+  $('newlink').hidden = $('link').hidden = !owner;
+  $('newlink').textContent = 'Link nou pentru contabilă (' + state.linkDays + ' zile)';
+  $('link').textContent = link ? 'Linkul contabilei e valabil până la ' + link.until + '.' : 'Contabila nu are acum un link valabil.';
+}
+function render(data) {
+  state = data; CFG.role = data.role;
+  document.title = $('title').textContent = data.company + ' · Contabilitate';
+  $('year').hidden = false;
+  $('year').replaceChildren(...data.years.map(y => el('option', { value: y, textContent: y, selected: y === data.year })));
+  renderLink();
+  $('months').replaceChildren(...data.months
+    .filter(m => data.year < data.thisYear || m.month <= data.thisMonth || m.invoices.length || m.statements.length)
+    .reverse().map(monthCard));
+}
+$('year').onchange = e => run('Se încarcă…', async () => { render(await call('getYear', Number(e.target.value))); });
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(state.accountantLink.url); msg('Linkul a fost copiat. E valabil până la ' + state.accountantLink.until + '. Oricine îl are poate vedea documentele.'); }
+  catch (e) { window.prompt('Copiază linkul pentru contabilă:', state.accountantLink.url); }
+};
+$('newlink').onclick = () => {
+  if (state.accountantLink && !window.confirm('Linkul actual al contabilei nu va mai funcționa. Continui?')) return;
+  run('Se creează linkul…', async () => {
+    state.accountantLink = await call('newAccountantLink'); renderLink();
+    return 'Linkul nou e gata. Apasă „Copiază linkul pentru contabilă”.';
+  });
+};
+$('cancel').onclick = () => {
+  if (!window.confirm('Contabila nu va mai putea deschide aplicația cu linkul actual. Continui?')) return;
+  run('Se anulează linkul…', async () => {
+    state.accountantLink = await call('cancelAccountantLink'); renderLink();
+    return 'Linkul contabilei a fost anulat.';
+  });
+};
+if (CFG.key) run('Se încarcă…', async () => { render(await call('getYear', null)); });
+else msg('Deschide linkul complet pe care l-ai primit.', true);
+</script>
+</body>
+</html>
